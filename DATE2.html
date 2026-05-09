@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>모임 날짜 찾기 (Firebase)</title>
+    <style>
+        /* 기존 CSS 디자인 유지 */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f0f4f8; min-height: 100vh; color: #1a202c; }
+        .screen { display: none; max-width: 520px; margin: 0 auto; padding: 24px 16px; }
+        .screen.active { display: block; }
+        .header { text-align: center; padding: 48px 0 32px; }
+        .header h1 { font-size: 28px; font-weight: 800; color: #2b6cb0; }
+        .card { background: #fff; border-radius: 16px; padding: 28px 24px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+        .btn { display: block; width: 100%; padding: 14px; border: none; border-radius: 12px; font-size: 16px; font-weight: 700; cursor: pointer; text-align: center; text-decoration: none; }
+        .btn-primary { background: #3182ce; color: #fff; }
+        .btn-secondary { background: #edf2f7; color: #2d3748; }
+        .btn-success { background: #38a169; color: #fff; }
+        .btn-back { background: none; border: none; color: #718096; cursor: pointer; margin-bottom: 16px; }
+        .input-group { margin-bottom: 16px; }
+        .input-group label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+        .input-group input { width: 100%; padding: 12px; border: 2px solid #e2e8f0; border-radius: 10px; }
+        .code-display { background: #ebf8ff; border: 2px dashed #90cdf4; border-radius: 12px; padding: 20px; text-align: center; }
+        .code { font-size: 32px; font-weight: 800; letter-spacing: 4px; color: #2b6cb0; }
+        .calendar-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+        .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+        .day-cell { aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 10px; cursor: pointer; font-size: 14px; border: 2px solid transparent; position: relative; }
+        .day-cell.selected { border-color: #3182ce; font-weight: bold; }
+        .count-label { font-size: 9px; position: absolute; bottom: 2px; }
+        .tabs { display: flex; gap: 4px; margin-bottom: 16px; background: #edf2f7; border-radius: 12px; padding: 4px; }
+        .tab-btn { flex: 1; padding: 10px; border: none; background: none; border-radius: 10px; cursor: pointer; }
+        .tab-btn.active { background: #fff; font-weight: bold; }
+        .result-item { display: flex; align-items: center; padding: 10px; margin-bottom: 6px; gap: 10px; }
+        .bar-wrap { flex: 1; height: 8px; background: #edf2f7; border-radius: 4px; overflow: hidden; }
+        .bar-fill { height: 100%; background: #3182ce; }
+        .toast-msg { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); background: #2d3748; color: #fff; padding: 12px 24px; border-radius: 12px; opacity: 0; transition: .3s; pointer-events: none; }
+        .toast-msg.show { opacity: 1; }
+    </style>
+</head>
+<body>
+
+<div class="toast-msg" id="toastEl"></div>
+
+<!-- 화면 구조 (기존과 동일) -->
+<div class="screen active" id="pageMain">
+    <div class="header"><h1>📅 모임 날짜 찾기</h1></div>
+    <div class="card"><button class="btn btn-primary" id="btnGoCreate">✨ 새 모임 만들기</button></div>
+    <div class="card"><button class="btn btn-secondary" id="btnGoJoin">🔗 기존 모임 참여</button></div>
+</div>
+
+<div class="screen" id="pageCreate">
+    <button class="btn-back" onclick="showPage('pageMain')">← 뒤로</button>
+    <div class="card">
+        <h2>모임 정보 입력</h2>
+        <div class="input-group">
+            <label>모임 이름</label>
+            <input type="text" id="inputMeetingName" placeholder="예: 동창회">
+        </div>
+        <button class="btn btn-primary" id="btnCreate">만들기</button>
+    </div>
+</div>
+
+<div class="screen" id="pageCode">
+    <div class="card" style="text-align:center">
+        <h2>🎉 생성 완료!</h2>
+        <div class="code-display"><div class="code" id="showCode"></div></div>
+        <p id="showMeetingName" style="margin: 15px 0; font-weight: bold;"></p>
+        <button class="btn btn-primary" id="btnGoJoinFromCode">참여하러 가기</button>
+    </div>
+</div>
+
+<div class="screen" id="pageJoin">
+    <button class="btn-back" onclick="showPage('pageMain')">← 뒤로</button>
+    <div class="card">
+        <h2>모임 참여</h2>
+        <div class="input-group"><label>모임 코드</label><input type="text" id="inputCode" maxlength="6"></div>
+        <div class="input-group"><label>내 이름</label><input type="text" id="inputUserName"></div>
+        <button class="btn btn-primary" id="btnJoin">참여하기</button>
+    </div>
+</div>
+
+<div class="screen" id="pageCalendar">
+    <div class="card" style="background: #ebf8ff;">
+        <h2 id="infoName" style="margin-bottom:4px;"></h2>
+        <p id="infoBadge" style="font-size:12px; color:#2b6cb0; font-weight:bold;"></p>
+    </div>
+    <div class="tabs">
+        <button class="tab-btn active" id="tabBtnCalendar">날짜 선택</button>
+        <button class="tab-btn" id="tabBtnResult">결과 확인</button>
+    </div>
+    <div id="panelCalendar">
+        <div class="card">
+            <div class="calendar-nav">
+                <button onclick="changeMonth(-1)">‹</button>
+                <span id="monthLabel"></span>
+                <button onclick="changeMonth(1)">›</button>
+            </div>
+            <div class="calendar-grid" id="calGrid"></div>
+        </div>
+        <button class="btn btn-success" id="btnSave">💾 내 선택 저장</button>
+    </div>
+    <div id="panelResult" style="display:none">
+        <div class="card" id="resultBox"></div>
+    </div>
+</div>
+
+<!-- Firebase SDK 추가 -->
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+
+<script>
+// 1. Firebase 설정 (사용자님이 제공해주신 정보)
+const firebaseConfig = {
+  apiKey: "AIzaSyBaD3eDz-EXkyJrwVC88xX0oPP-aocXV64",
+  authDomain: "date-93864.firebaseapp.com",
+  databaseURL: "https://date-93864-default-rtdb.firebaseio.com",
+  projectId: "date-93864",
+  storageBucket: "date-93864.firebasestorage.app",
+  messagingSenderId: "77315864804",
+  appId: "1:77315864804:web:516f793a11960c46d2d4f1"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+// 상태 변수
+let currentCode = '', currentUser = '', myDates = {}, calYear = 0, calMonth = 0;
+
+// 유틸리티 함수
+function showPage(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+}
+
+function toast(m) {
+    const el = document.getElementById('toastEl');
+    el.textContent = m; el.classList.add('show');
+    setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+// 모임 생성
+document.getElementById('btnGoCreate').onclick = () => showPage('pageCreate');
+document.getElementById('btnCreate').onclick = () => {
+    const name = document.getElementById('inputMeetingName').value.trim();
+    if(!name) return toast('이름을 입력하세요');
+    const code = Math.random().toString(36).substring(2, 8).toUpperCase();
+    
+    db.ref('meetings/' + code).set({ name: name, createdAt: Date.now() })
+    .then(() => {
+        document.getElementById('showCode').textContent = code;
+        document.getElementById('showMeetingName').textContent = name;
+        showPage('pageCode');
+    });
+};
+
+// 모임 참여
+document.getElementById('btnGoJoin').onclick = () => showPage('pageJoin');
+document.getElementById('btnGoJoinFromCode').onclick = () => {
+    document.getElementById('inputCode').value = document.getElementById('showCode').textContent;
+    showPage('pageJoin');
+};
+
+document.getElementById('btnJoin').onclick = () => {
+    const code = document.getElementById('inputCode').value.trim().toUpperCase();
+    const user = document.getElementById('inputUserName').value.trim();
+    if(!code || !user) return toast('모두 입력해주세요');
+
+    db.ref('meetings/' + code).once('value').then((snap) => {
+        if(!snap.exists()) return toast('존재하지 않는 코드입니다');
+        
+        currentCode = code; currentUser = user;
+        const data = snap.val();
+        document.getElementById('infoName').textContent = data.name;
+        document.getElementById('infoBadge').textContent = `CODE: ${code}`;
+        
+        // 내 기존 데이터 불러오기
+        myDates = {};
+        if(data.participants && data.participants[user]) {
+            data.participants[user].forEach(d => myDates[d] = true);
+        }
+
+        const now = new Date(); calYear = now.getFullYear(); calMonth = now.getMonth();
+        buildCalendar();
+        showPage('pageCalendar');
+    });
+};
+
+// 달력 및 저장 로직
+function changeMonth(v) {
+    calMonth += v;
+    if(calMonth < 0) { calMonth = 11; calYear--; }
+    else if(calMonth > 11) { calMonth = 0; calYear++; }
+    buildCalendar();
+}
+
+function buildCalendar() {
+    document.getElementById('monthLabel').textContent = `${calYear}년 ${calMonth+1}월`;
+    const grid = document.getElementById('calGrid');
+    grid.innerHTML = '';
+    ['일','월','화','수','목','금','토'].forEach(d => {
+        const h = document.createElement('div'); h.style.textAlign='center'; h.style.fontSize='12px'; h.textContent=d; grid.appendChild(h);
+    });
+
+    const firstDay = new Date(calYear, calMonth, 1).getDay();
+    const lastDate = new Date(calYear, calMonth+1, 0).getDate();
+
+    db.ref('meetings/' + currentCode + '/participants').once('value').then((snap) => {
+        const ps = snap.val() || {};
+        const total = Object.keys(ps).length || 1;
+        const counts = {};
+        Object.values(ps).forEach(dates => dates.forEach(d => counts[d] = (counts[d]||0)+1));
+
+        for(let i=0; i<firstDay; i++) grid.appendChild(document.createElement('div'));
+
+        for(let d=1; d<=lastDate; d++) {
+            const cell = document.createElement('div');
+            cell.className = 'day-cell';
+            const ds = `${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+            if(myDates[ds]) cell.classList.add('selected');
+
+            const count = counts[ds] || 0;
+            if(count > 0) {
+                cell.style.background = `rgba(49, 130, 206, ${0.1 + (count/total)*0.6})`;
+                cell.innerHTML += `<span class="count-label">${count}/${total}</span>`;
+            }
+
+            cell.innerHTML += `<div>${d}</div>`;
+            cell.onclick = () => {
+                if(myDates[ds]) delete myDates[ds]; else myDates[ds] = true;
+                buildCalendar();
+            };
+            grid.appendChild(cell);
+        }
+    });
+}
+
+document.getElementById('btnSave').onclick = () => {
+    db.ref('meetings/' + currentCode + '/participants/' + currentUser).set(Object.keys(myDates))
+    .then(() => toast('저장 성공!'));
+};
+
+// 탭 전환 및 결과 보기
+document.getElementById('tabBtnCalendar').onclick = function() {
+    this.classList.add('active'); document.getElementById('tabBtnResult').classList.remove('active');
+    document.getElementById('panelCalendar').style.display = 'block';
+    document.getElementById('panelResult').style.display = 'none';
+};
+
+document.getElementById('tabBtnResult').onclick = function() {
+    this.classList.add('active'); document.getElementById('tabBtnCalendar').classList.remove('active');
+    document.getElementById('panelCalendar').style.display = 'none';
+    document.getElementById('panelResult').style.display = 'block';
+    
+    db.ref('meetings/' + currentCode + '/participants').once('value').then((snap) => {
+        const ps = snap.val() || {};
+        const total = Object.keys(ps).length;
+        const counts = {};
+        Object.values(ps).forEach(dates => dates.forEach(d => counts[d] = (counts[d]||0)+1));
+        
+        const box = document.getElementById('resultBox');
+        box.innerHTML = '<h2>📊 투표 현황</h2><br>';
+        Object.entries(counts).sort((a,b) => b[1]-a[1]).forEach(([date, count]) => {
+            box.innerHTML += `
+                <div class="result-item">
+                    <span style="font-size:14px; width:90px">${date}</span>
+                    <div class="bar-wrap"><div class="bar-fill" style="width:${(count/total)*100}%"></div></div>
+                    <span style="font-size:12px">${count}/${total}명</span>
+                </div>`;
+        });
+    });
+};
+</script>
+</body>
+</html>
